@@ -114,17 +114,21 @@ function bundleState() {
 }
 
 // 新版成功開出畫面後，告訴 boot.js 這版沒問題，並清掉用不到的舊版
+let bundleConfirmed = false;
 function markBundleGood() {
   if (!bundle) return;
+  bundleConfirmed = true;
   try {
     const st = bundleState();
-    if (st.ok !== APP_VERSION || st.trying) {
-      if (st.trying === APP_VERSION) log('新版啟動成功', APP_VERSION);
-      ofs.writeFileSync(bundle.stateFile, JSON.stringify({ ...st, ok: APP_VERSION, trying: null }));
+    // 這一版明明開出畫面了：如果剛好被同時開兩次的另一個程序誤判成壞掉，在這裡改回來
+    const bad = (st.bad || []).filter((v) => v !== APP_VERSION);
+    if (st.ok !== APP_VERSION || st.trying || bad.length !== (st.bad || []).length) {
+      if (st.trying === APP_VERSION || bad.length !== (st.bad || []).length) log('新版啟動成功', APP_VERSION);
+      ofs.writeFileSync(bundle.stateFile, JSON.stringify({ ...st, ok: APP_VERSION, trying: null, bad }));
     }
   } catch { /* 沒有紀錄檔就算了 */ }
   try {
-    const bad = bundleState().bad || [];
+    const bad = (bundleState().bad || []).filter((v) => v !== APP_VERSION);
     for (const f of ofs.readdirSync(bundle.dir)) {
       const m = /^(\d+\.\d+\.\d+)\.asar(\.part)?$/.exec(f);
       if (m && (cmpVersion(m[1], APP_VERSION) < 0 || bad.includes(m[1]))) ofs.unlinkSync(path.join(bundle.dir, f));
@@ -764,6 +768,8 @@ if (!app.requestSingleInstanceLock()) {
   // 又開一次時叫出視窗；萬一視窗沒建起來就重建
   app.on('second-instance', () => {
     log('又被開啟一次，叫出視窗');
+    // 第二個程序（安裝時那份舊啟動器）可能已經把這一版記成壞掉：這一版明明在跑，改回來
+    if (bundleConfirmed) markBundleGood();
     if (!win || win.isDestroyed()) step('window', createWindow);
     if (win && !win.isDestroyed()) { win.show(); win.focus(); }
   });

@@ -11,6 +11,13 @@ if (path.resolve(app.getPath('userData')) === path.resolve(app.getPath('appData'
   app.setPath('userData', path.join(app.getPath('appData'), 'quota-monitor'));
 }
 
+// 小工具已經開著時又點一次捷徑：這個程序只負責叫出原本的視窗（原本那個會收到 second-instance），
+// 不能動版本紀錄，否則會把正在第一次試用的新版誤判成壞掉
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+  return;
+}
+
 const dir = path.join(app.getPath('userData'), 'bundles');
 const stateFile = path.join(dir, 'state.json');
 let state = {};
