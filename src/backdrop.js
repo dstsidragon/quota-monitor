@@ -59,16 +59,16 @@ function cropRect(win, display, thumb) {
   };
 }
 
-// 量小工具上緣、下緣外面緊鄰的兩條桌面（縮圖裡各 band 個像素高），不量小工具本身：
-// 這樣不會量到自己的字和墊底，也不必在擷取時把小工具藏起來（藏起來會讓它在畫面上閃一下）
-function bandRects(r, thumb, band = 3) {
-  const out = [];
-  const top = Math.max(0, r.y - band);
-  if (r.y > top) out.push({ x: r.x, y: top, width: r.width, height: r.y - top });
-  const y2 = r.y + r.height;
-  const bottom = Math.min(thumb.height, y2 + band);
-  if (bottom > y2) out.push({ x: r.x, y: y2, width: r.width, height: bottom - y2 });
-  return out;
+// 量小工具視窗裡最上面、最下面那幾排（縮圖裡各 rows 排）：這幾排小工具自己不畫任何東西
+// （字和墊底都在中間），量到的就是緊貼在小工具正後方的桌面，不會量到自己，也不必在擷取時把小工具藏起來。
+// 不量視窗外面：小工具常夾在兩個視窗或視窗和工作列之間的細縫上，外面的顏色和正後方不一樣。
+function edgeRects(r, rows = 2) {
+  const n = Math.max(1, Math.min(rows, Math.floor(r.height / 3)));
+  if (r.height <= 2 * n) return [r];
+  return [
+    { x: r.x, y: r.y, width: r.width, height: n },
+    { x: r.x, y: r.y + r.height - n, width: r.width, height: n },
+  ];
 }
 
-module.exports = { regionStats, pickTone, cropRect, bandRects };
+module.exports = { regionStats, pickTone, cropRect, edgeRects };

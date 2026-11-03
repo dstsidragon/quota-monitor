@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const { fetchClaude, fetchClaudeWeb, fetchCodex } = require('./providers');
 const { fetchStatusFeeds, fetchTibo, fetchX, fetchTweetText, mergeNews } = require('./news');
-const { regionStats, pickTone, cropRect, bandRects } = require('./backdrop');
+const { regionStats, pickTone, cropRect, edgeRects } = require('./backdrop');
 const { cmpVersion } = require('./bundles');
 const crypto = require('crypto');
 const ofs = require('original-fs'); // 讀寫 .asar 檔本身時用，不要被當成資料夾
@@ -587,14 +587,13 @@ async function sampleBackdrop(immediate = false) {
     const d = screen.getDisplayMatching(b);
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
-      thumbnailSize: { width: Math.round(d.bounds.width / 4), height: Math.round(d.bounds.height / 4) },
+      thumbnailSize: { width: Math.round(d.bounds.width / 2), height: Math.round(d.bounds.height / 2) }, // 半尺寸：極簡列上下緣各有 2 排可以量
     });
     const src = sources.find((x) => x.display_id === String(d.id)) || (sources.length === 1 ? sources[0] : null);
     if (!src || src.thumbnail.isEmpty() || hovering) return;
-    // 量小工具上下緣外緊鄰的桌面（兩條接在一起）；小工具佔滿整個螢幕高度時才退回量它自己的範圍
+    // 量小工具視窗最上、最下那幾排（小工具自己不畫東西的地方，兩條接在一起）
     const r = cropRect(b, d.bounds, src.thumbnail.getSize());
-    const parts = bandRects(r, src.thumbnail.getSize()).map((rect) => src.thumbnail.crop(rect));
-    if (!parts.length) parts.push(src.thumbnail.crop(r));
+    const parts = edgeRects(r).map((rect) => src.thumbnail.crop(rect));
     const sizes = parts.map((p) => p.getSize());
     shot = { bgra: Buffer.concat(parts.map((p) => p.toBitmap())), width: sizes[0].width, height: sizes.reduce((n, z) => n + z.height, 0) };
     judgeBackdrop(true);
