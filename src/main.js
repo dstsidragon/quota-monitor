@@ -321,6 +321,7 @@ async function refreshProvider(key) {
   try {
     const data = await fn(fetchImpl);
     state[key] = { ok: true, ...data, updatedAt: new Date().toISOString() };
+    if (prev && prev.ok === false) log(`[${key}] 恢復正常`, data.source || '');
     backoff[key] = 1;
     detectReset(name, prev, state[key]);
     checkLow(name, state[key]);
@@ -330,6 +331,8 @@ async function refreshProvider(key) {
       if (ms > 0 && ms < next) next = Math.max(30 * 1000, ms);
     }
   } catch (e) {
+    // 只在狀況改變時記一筆（第一次失敗、錯誤換了），不會每 5 分鐘寫一行；訊息是小工具自己的說明，不含登入資料
+    if (!prev || prev.ok !== false || prev.error !== e.message) log(`[${key}] 讀不到額度`, e.kind || 'network', e.message);
     if (e.kind === 'rate-limited') backoff[key] = Math.min(backoff[key] * 2, 6);
     next *= backoff[key];
     // 失敗時保留上一次的數值，只加上錯誤訊息
@@ -423,6 +426,7 @@ async function refreshTibo() {
     // 補抓還沒有內文的貼文（最新 10 則）
     for (const i of r.items.slice(0, 10)) if (i.postId && !tweetText[i.postId]) await loadTweetText(i.postId);
   } catch (e) {
+    if (news.tibo.error !== e.message) log('[tibo] 讀取失敗', e.message);
     news.tibo.error = e.message;
   }
   publishNews();
