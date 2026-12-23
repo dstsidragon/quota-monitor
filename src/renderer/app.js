@@ -99,7 +99,7 @@ function shortCountdown(iso) {
 function compactProvider(name, cls, s) {
   let body;
   if (!s) body = '<span class="w">讀取中</span>';
-  else if (!s.windows || !s.windows.length) body = '<span class="err">讀不到，點 ▢ 看原因</span>';
+  else if (!s.windows || !s.windows.length) body = '<span class="err">讀不到，右鍵展開看原因</span>';
   else {
     body = s.windows.map((w, i) => {
       const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPercent)));

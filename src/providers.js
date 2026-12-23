@@ -106,14 +106,28 @@ async function fetchClaudeWeb(fetchImpl) {
     if (!res.ok) throw new QuotaError('network', `claude.ai 回應 ${res.status}`);
     return res.json();
   };
-  const orgs = await get(`${CLAUDE_WEB}/organizations`);
-  if (!Array.isArray(orgs) || !orgs.length) throw new QuotaError('web-login', '請按下方按鈕登入 claude.ai，才讀得到額度。');
-  // 優先選有聊天功能的個人／團隊組織，跳過純 API 組織
-  const org = orgs.find((o) => (o.capabilities || []).includes('chat')) || orgs[0];
-  const usage = await get(`${CLAUDE_WEB}/organizations/${org.uuid}/usage`);
-  const plan = (org.capabilities || []).find((c) => /^claude_(max|pro)/.test(c)) || null;
-  return { plan: plan && plan.replace('claude_', ''), windows: parseClaudeUsage(usage), source: 'web' };
+  // 組織資料幾乎不會變：記住第一次查到的，之後每次只查用量（少一半請求，比較不會被限流）
+  if (!webOrg) {
+    const orgs = await get(`${CLAUDE_WEB}/organizations`);
+    if (!Array.isArray(orgs) || !orgs.length) throw new QuotaError('web-login', '請按下方按鈕登入 claude.ai，才讀得到額度。');
+    // 優先選有聊天功能的個人／團隊組織，跳過純 API 組織
+    const org = orgs.find((o) => (o.capabilities || []).includes('chat')) || orgs[0];
+    const plan = (org.capabilities || []).find((c) => /^claude_(max|pro)/.test(c)) || null;
+    webOrg = { uuid: org.uuid, plan: plan && plan.replace('claude_', '') };
+  }
+  const org = webOrg;
+  let usage;
+  try {
+    usage = await get(`${CLAUDE_WEB}/organizations/${org.uuid}/usage`);
+  } catch (e) {
+    // 被登出、換了帳號或組織不見了：下次重新查組織
+    if (e.kind === 'web-login' || / 404$/.test(e.message)) webOrg = null;
+    throw e;
+  }
+  return { plan: org.plan, windows: parseClaudeUsage(usage), source: 'web' };
 }
+let webOrg = null;
+function forgetClaudeWebOrg() { webOrg = null; }
 
 // ---------- Codex ----------
 
@@ -224,6 +238,6 @@ async function fetchCodex(fetchImpl) {
 }
 
 module.exports = {
-  QuotaError, fetchClaude, fetchClaudeWeb, fetchCodex,
+  QuotaError, fetchClaude, fetchClaudeWeb, forgetClaudeWebOrg, fetchCodex,
   parseClaudeUsage, parseCodexUsage, parseSessionRateLimits,
 };

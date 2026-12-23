@@ -2,7 +2,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, net, nativeImage, Notification,
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { fetchClaude, fetchClaudeWeb, fetchCodex } = require('./providers');
+const { fetchClaude, fetchClaudeWeb, forgetClaudeWebOrg, fetchCodex } = require('./providers');
 const { fetchStatusFeeds, fetchTibo, fetchX, fetchTweetText, mergeNews } = require('./news');
 const { regionStats, pickTone, cropRect, edgeRects } = require('./backdrop');
 const { cmpVersion } = require('./bundles');
@@ -46,6 +46,13 @@ function setupAutoUpdate() {
   if (!app.isPackaged || !bundle) { upd.status = 'dev'; return; }
   setTimeout(checkUpdate, 10 * 1000);
   setInterval(checkUpdate, 30 * MIN);
+  // 下載好之後不必等你按：電腦閒置 3 分鐘以上（或螢幕鎖定）時自動重新啟動套用，只要一秒、位置不變
+  setInterval(() => { if (upd.status === 'ready' && !hovering && powerMonitor.getSystemIdleTime() >= 180) applyWhenIdle('閒置'); }, MIN);
+}
+function applyWhenIdle(why) {
+  if (upd.status !== 'ready') return;
+  log(`[update] ${why}中自動套用`, upd.version);
+  installUpdate();
 }
 
 // 已經下載好就直接重新啟動套用；否則馬上檢查（有新版會自動下載）
@@ -74,7 +81,7 @@ async function checkUpdate() {
     ofs.renameSync(`${target}.part`, target);
     log('[update] 下載完成', info.version);
     setUpd({ status: 'ready', version: info.version, percent: 100 });
-    const n = new Notification({ title: `額度監控器 ${info.version} 已下載`, body: '點這裡重新啟動並更新，或下次開啟時自動套用。' });
+    const n = new Notification({ title: `額度監控器 ${info.version} 已下載`, body: '點這裡馬上更新；不點的話，電腦閒置時會自動套用。' });
     n.on('click', installUpdate);
     n.show();
   } catch (e) {
@@ -245,6 +252,7 @@ function openClaudeLogin() {
     const url = new URL(loginWin.webContents.getURL());
     if (cookies.length && url.hostname === 'claude.ai' && !/^\/(login|magic-link|onboarding)/.test(url.pathname)) {
       loginWin.close();
+      forgetClaudeWebOrg();
       refreshProvider('claude');
     }
   };
@@ -254,6 +262,7 @@ function openClaudeLogin() {
 }
 
 async function logoutClaudeWeb() {
+  forgetClaudeWebOrg();
   await claudeSession().clearStorageData();
   refreshProvider('claude');
 }
@@ -581,9 +590,10 @@ function judgeBackdrop(fromSample = false) {
   log('背景', Object.entries(tones).map(([k, t]) => `${k}=${t.tone}${t.plate ? `+底${t.plate}` : ''}`).join(' '));
   if (tones.all.tone && tones.all.tone !== backdrop) { backdrop = tones.all.tone; applyTheme(); } else sendTones();
 }
+let screenAway = false; // 螢幕鎖定或睡眠中：沒人在看，不必量背景
 async function sampleBackdrop(immediate = false) {
   if (immediate) settleNow = true;
-  if (settings.theme !== 'auto' || sampling || !win || win.isDestroyed() || !win.isVisible()) return;
+  if (screenAway || settings.theme !== 'auto' || sampling || !win || win.isDestroyed() || !win.isVisible()) return;
   if (hovering || Date.now() - hoverChangedAt < 1500) return;
   sampling = true;
   try {
@@ -791,9 +801,12 @@ if (!app.requestSingleInstanceLock()) {
     step('refresh', refreshAll);
     step('update', setupAutoUpdate);
     // 睡眠喚醒或解鎖後網路要一點時間才會通，等幾秒再全部更新
-    const wake = () => setTimeout(refreshAll, 8000);
+    const wake = () => { screenAway = false; setTimeout(refreshAll, 8000); setTimeout(() => sampleBackdrop(true), 1500); };
+    const away = () => { screenAway = true; };
     powerMonitor.on('resume', wake);
     powerMonitor.on('unlock-screen', wake);
+    powerMonitor.on('suspend', away);
+    powerMonitor.on('lock-screen', () => { away(); applyWhenIdle('螢幕鎖定'); });
     startHoverWatch();
     setInterval(sampleBackdrop, 3000);
   });

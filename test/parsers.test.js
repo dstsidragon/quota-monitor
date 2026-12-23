@@ -203,3 +203,28 @@ test('程式內容更新：挑最新、沒壞掉、比內建新的版本', () =>
   // 都不比內建新就用內建
   assert.strictEqual(pickBundle({}, ['0.6.9.asar'], '0.7.0').version, null);
 });
+
+test('claude.ai 備案：組織只查一次，被登出後重查', async () => {
+  const { fetchClaudeWeb, forgetClaudeWebOrg } = require('../src/providers');
+  forgetClaudeWebOrg();
+  const calls = [];
+  let loggedIn = true;
+  const fake = async (url) => {
+    calls.push(url.replace('https://claude.ai/api', ''));
+    if (!loggedIn) return { ok: false, status: 401 };
+    const body = url.endsWith('/organizations')
+      ? [{ uuid: 'o1', capabilities: ['chat', 'claude_max'] }]
+      : { five_hour: { utilization: 12, resets_at: '2026-12-23T18:00:00Z' } };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const a = await fetchClaudeWeb(fake);
+  await fetchClaudeWeb(fake);
+  assert.equal(a.plan, 'max');
+  assert.deepEqual(calls, ['/organizations', '/organizations/o1/usage', '/organizations/o1/usage']);
+  loggedIn = false;
+  await assert.rejects(fetchClaudeWeb(fake), (e) => e.kind === 'web-login');
+  loggedIn = true;
+  calls.length = 0;
+  await fetchClaudeWeb(fake);
+  assert.deepEqual(calls, ['/organizations', '/organizations/o1/usage']);
+});
